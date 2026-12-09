@@ -680,6 +680,186 @@ def speak_buttons(text: str, lang: str = "en-US"):
 
 
 # ----------------------------------------------------------------------------
+# PHỤ ĐỀ GỐC: CHẠM VÀO TỪ ĐỂ TRA NGHĨA (hộp thoại)
+# ----------------------------------------------------------------------------
+LOOKUP_TEMPLATE = r"""
+<style>
+  :root{--ink:#1b2a2f;--muted:#5d6b6f;--line:#d3dad4;--accent:#0f6b63;--tint:rgba(15,107,99,.14)}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:transparent}
+  body{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+  #app{height:100%;display:flex;flex-direction:column}
+  .hint{flex:none;font-size:.8rem;color:var(--muted);padding:0 2px 6px}
+  #txt{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 4px 8px 2px;
+       font:1.08rem/1.75 Georgia,"Times New Roman",serif}
+  #txt p{margin:0 0 .8em}
+  .w{cursor:pointer;border-radius:3px}
+  .w:hover{background:var(--tint)}
+  .w.sel{background:var(--tint);outline:1px solid var(--accent)}
+</style>
+<div id="app"><div class="hint">Chạm vào một từ để tra nghĩa</div><div id="txt"></div></div>
+<script>
+const TEXT = __TEXT__;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---- Chia văn bản thành đoạn / từ ---- */
+const W = []; let html = '';
+TEXT.split(/\n{2,}/).map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(p => {
+  html += '<p>';
+  p.split(' ').forEach(tok => {
+    const m = tok.match(/^([^\p{L}\p{N}]*)(.*[\p{L}\p{N}])([^\p{L}\p{N}]*)$/u);
+    if(m){
+      W.push({raw: tok, core: m[2], endS: /[.!?]["”’')\]]*$/.test(tok), endP: false});
+      html += esc(m[1]) + '<span class="w" data-i="' + (W.length - 1) + '">' + esc(m[2]) + '</span>' + esc(m[3]) + ' ';
+    }else html += esc(tok) + ' ';
+  });
+  if(W.length) W[W.length - 1].endP = true;
+  html += '</p>';
+});
+$('txt').innerHTML = html;
+
+/* Câu chứa từ được chạm (phụ đề tự động thường thiếu dấu câu nên giới hạn tối đa ~25 từ mỗi phía) */
+function sentenceOf(i){
+  let a = i, b = i;
+  while(a > 0 && !W[a-1].endS && !W[a-1].endP && i - a < 25) a--;
+  while(b < W.length - 1 && !W[b].endS && !W[b].endP && b - i < 25) b++;
+  return W.slice(a, b + 1).map(x => x.raw).join(' ');
+}
+
+/* ---- Hộp thoại dựng ở trang cha để phủ toàn màn hình (dự phòng: ngay trong khung này) ---- */
+let dDoc = document;
+try{ if(window.parent && window.parent.document && window.parent.document.body) dDoc = window.parent.document; }catch(e){ dDoc = document; }
+function isDarkPage(){
+  try{
+    const el = dDoc.querySelector('.stApp') || dDoc.body;
+    const c = (dDoc.defaultView || window).getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number);
+    if(c.length < 3 || (c.length > 3 && c[3] === 0)) throw 0;
+    return (0.299*c[0] + 0.587*c[1] + 0.114*c[2]) < 128;
+  }catch(e){ return matchMedia('(prefers-color-scheme:dark)').matches; }
+}
+const dark = isDarkPage();
+if(dark){   // chữ của khung phụ đề theo giao diện sáng/tối của trang
+  const r = document.documentElement.style;
+  r.setProperty('--ink', '#e6ece8'); r.setProperty('--muted', '#a3b2b0'); r.setProperty('--line', '#34484a');
+  r.setProperty('--accent', '#5fd1c4'); r.setProperty('--tint', 'rgba(95,209,196,.2)');
+}
+function buildDialog(){
+  const old = dDoc.getElementById('ta-dlg'); if(old) old.remove();
+  const host = dDoc.createElement('div'); host.id = 'ta-dlg';
+  host.setAttribute('style', dark
+    ? '--bg:#1f2b2d;--ink:#e6ece8;--muted:#a3b2b0;--line:#34484a;--accent:#5fd1c4'
+    : '--bg:#fbfcfa;--ink:#1b2a2f;--muted:#5d6b6f;--line:#d3dad4;--accent:#0f6b63');
+  host.innerHTML = `<style>
+#ta-dlg{display:none;position:fixed;inset:0;z-index:2147483000;color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+#ta-dlg.open{display:flex;align-items:center;justify-content:center}
+#ta-dlg *{box-sizing:border-box}
+#ta-dlg .bk{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+#ta-dlg .cd{position:relative;width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 60px);max-height:calc(100dvh - 60px);overflow-y:auto;
+  background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 44px rgba(0,0,0,.5);padding:14px 16px 18px}
+#ta-dlg .top{display:flex;align-items:center;gap:8px}
+#ta-dlg .w{font:700 1.6rem/1.2 Georgia,"Times New Roman",serif;word-break:break-word}
+#ta-dlg button{font:inherit;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+#ta-dlg .ic{flex:none;width:44px;height:44px;padding:0;font-size:1.15rem}
+#ta-dlg .x{margin-left:auto}
+#ta-dlg .mean{margin-top:10px;font-size:1.3rem;line-height:1.4}
+#ta-dlg .det{margin-top:6px;color:var(--muted);font-size:.95rem;white-space:pre-line}
+#ta-dlg .ctx{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font:italic 1rem/1.45 Georgia,"Times New Roman",serif}
+#ta-dlg .sentbtn{margin-top:10px;min-height:40px;padding:4px 14px}
+#ta-dlg .sentout{margin-top:8px;white-space:pre-line}
+</style><div class="bk"></div>
+<div class="cd" role="dialog" aria-modal="true" aria-labelledby="ta-w">
+  <div class="top"><span class="w" id="ta-w"></span>
+    <button class="ic spk" type="button" aria-label="Nghe phát âm">🔊</button>
+    <button class="ic x" type="button" aria-label="Đóng">✕</button></div>
+  <div class="mean"></div><div class="det"></div><div class="ctx"></div>
+  <button class="sentbtn" type="button">Dịch cả câu</button><div class="sentout"></div>
+</div>`;
+  dDoc.body.appendChild(host);
+  const q = sel => host.querySelector(sel);
+  return {host, word:q('.w'), spk:q('.spk'), x:q('.x'), bk:q('.bk'), mean:q('.mean'), det:q('.det'),
+          ctx:q('.ctx'), sentbtn:q('.sentbtn'), sentout:q('.sentout')};
+}
+const dlg = buildDialog();
+let selEl = null, cur = {w:'', sent:''};
+function openDlg(){ dlg.host.classList.add('open'); }
+function closeDlg(){ dlg.host.classList.remove('open'); if(selEl) selEl.classList.remove('sel'); }
+dlg.x.addEventListener('click', closeDlg); dlg.bk.addEventListener('click', closeDlg);
+const onKey = e => { if(e.key === 'Escape') closeDlg(); };
+const keyDocs = [...new Set([document, dDoc])];
+keyDocs.forEach(d => d.addEventListener('keydown', onKey));
+window.addEventListener('pagehide', () => {      // trang chạy lại: dọn hộp thoại và phím tắt ở trang cha
+  keyDocs.forEach(d => d.removeEventListener('keydown', onKey));
+  try{ dlg.host.remove(); }catch(e){}
+});
+if(!('speechSynthesis' in window)) dlg.spk.style.display = 'none';
+dlg.spk.addEventListener('click', () => {
+  try{ speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(cur.w); u.lang = 'en-US'; u.rate = .9; speechSynthesis.speak(u); }catch(e){}
+});
+
+/* ---- Tra nghĩa: Google dịch, dự phòng MyMemory ---- */
+const cache = new Map();
+async function translate(q){
+  if(cache.has(q)) return cache.get(q);
+  let res = null;
+  try{
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&hl=vi&dt=t&dt=bd&q=' + encodeURIComponent(q));
+    const j = await r.json();
+    const text = (j[0] || []).map(x => x[0]).join('');
+    const detail = (j[1] || []).slice(0,3).map(d => d[0] + ': ' + (d[1] || []).slice(0,4).join(', ')).join('\n');
+    if(text) res = {text, detail};
+  }catch(e){}
+  if(!res){
+    const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|vi&q=' + encodeURIComponent(q));
+    const j = await r.json();
+    const text = j.responseData && j.responseData.translatedText;
+    if(!text) throw new Error('empty');
+    res = {text, detail:''};
+  }
+  cache.set(q, res); return res;
+}
+async function lookup(word, sent, el){
+  if(selEl) selEl.classList.remove('sel');
+  selEl = el; el.classList.add('sel');
+  cur = {w: word, sent};
+  openDlg(); dlg.word.textContent = word; dlg.ctx.textContent = sent ? '“' + sent + '”' : '';
+  dlg.mean.textContent = 'Đang tra…'; dlg.det.textContent = ''; dlg.sentout.textContent = '';
+  dlg.sentbtn.style.display = sent ? '' : 'none';
+  try{
+    const r = await translate(word);
+    if(cur.w !== word) return;
+    dlg.mean.textContent = r.text; dlg.det.textContent = r.detail;
+  }catch(e){ if(cur.w === word) dlg.mean.textContent = 'Không tra được, hãy kiểm tra kết nối mạng.'; }
+}
+dlg.sentbtn.addEventListener('click', async () => {
+  const sent = cur.sent; if(!sent) return;
+  dlg.sentout.textContent = 'Đang dịch…';
+  try{ dlg.sentout.textContent = (await translate(sent)).text; }
+  catch(e){ dlg.sentout.textContent = 'Không dịch được.'; }
+});
+$('txt').addEventListener('click', e => {
+  const w = e.target.closest('.w'); if(!w) return;
+  const i = +w.dataset.i;
+  lookup(W[i].core, sentenceOf(i), w);
+});
+</script>
+"""
+
+
+def transcript_lookup(text: str, height: int = 0):
+    """Hiển thị văn bản tiếng Anh; chạm vào một từ sẽ mở hộp thoại tra nghĩa (Anh → Việt)."""
+    if not height:  # ước lượng chiều cao theo độ dài văn bản, tối thiểu 160px, tối đa 400px (dài hơn thì cuộn)
+        height = max(160, min(400, int(len(text) / 38 * 31) + 70))
+    safe = (
+        json.dumps(text, ensure_ascii=False)
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+    html_frame(LOOKUP_TEMPLATE.replace("__TEXT__", safe), height=height)
+
+
+# ----------------------------------------------------------------------------
 # SIDEBAR
 # ----------------------------------------------------------------------------
 COMP_LABELS = ["Shorts", "Videos", "Playlist", "Live"]
@@ -1229,7 +1409,7 @@ def tab_summary(vid, title):
         return
 
     with st.expander("Xem phụ đề/lời thoại gốc"):
-        st.write(st.session_state.transcripts[vid])
+        transcript_lookup(st.session_state.transcripts[vid])  # chạm vào từ để tra nghĩa
 
     if st.button("📝 Groq tóm tắt nội dung", key=f"sum_{vid}"):
         with st.spinner("Groq đang tóm tắt..."):
