@@ -1050,7 +1050,16 @@ def paste_link_block():
 
 
 def sidebar():
-    st.sidebar.header("📺 Kênh học tiếng Anh")
+    st.sidebar.header("📺 Kênh học tiếng Anh ")
+    # ---------------------------
+    #LVUC_CHON = st.sidebar.radio(
+    #    "Chọn lãnh vực học:",
+    #    ["**Tiếng Anh cơ bản**", "***Lái xe***", "**Thi QT Mỹ**", "***Phim truyện***", "**Tiếng Anh nâng cao**"],
+    #    index=None,
+    #)
+    #co_loc = ['1tacb','2lx','3tqtm','4pt','5tanc']
+    #st.sidebar.write("---")
+    # ---------------------------
     channels = load_channels()
 
     # --- Lấy ngẫu nhiên 1 bài từ một kênh bất kỳ trong cac_kenh.json ---
@@ -1155,7 +1164,7 @@ def sidebar():
         [
             {
                 "Chọn": c["id"] == sel_id,
-                "Tên kênh": str(j)+". "+c["name"],
+                "Tên kênh": str(j+1)+". "+c["name"],
                 "Id của kênh": c["id"],
                 "Xóa": c["id"] in del_ids,
             }
@@ -1216,7 +1225,7 @@ def sidebar():
                 ptitles = {p["id"]: p["title"] for p in pls}
                 playlist_id = st.sidebar.selectbox(
                     "Chọn playlist",
-                    [p["id"] for p in pls],
+                    [p["id"] for j, p in enumerate(pls)],
                     format_func=lambda i: ptitles[i],
                     key=f"playlist_pick_{cid}",
                 )
@@ -1593,7 +1602,9 @@ def tab_ask_groq(vid, title):
 def main_screen():
     vid = st.session_state.get("picked_vid")
     if not vid:
-        st.title("🎧 Tự học tiếng Anh từ Shorts")
+        st.header("🎧 Học tiếng Anh qua YT & AI")
+        st.write("---")
+
         st.info(
             "👈 Mở thanh bên: chọn kênh → bấm **Tìm video** → chọn một bài. "
             "(Trên iPhone, bấm mũi tên ở góc trên bên trái để mở thanh bên.)"
@@ -1639,9 +1650,16 @@ def main_screen():
 # ----------------------------------------------------------------------------
 # CHẠY
 # ----------------------------------------------------------------------------
-if check_password():
-    if not st.secrets.get("GROQ_API_KEY"):
-        st.error("Chưa đặt GROQ_API_KEY trong Secrets của Streamlit.")
-        st.stop()
-    sidebar()
-    main_screen()
+#if check_password():
+#    if not st.secrets.get("GROQ_API_KEY"):
+#        st.error("Chưa đặt GROQ_API_KEY trong Secrets của Streamlit.")
+#        st.stop()
+#    sidebar()
+#    main_screen()
+
+if not st.secrets.get("GROQ_API_KEY"):
+    st.error("Chưa đặt GROQ_API_KEY trong Secrets của Streamlit.")
+    st.stop()
+
+sidebar()
+main_screen()
